@@ -1,6 +1,6 @@
 #pragma once
 struct LiquidCrystal {
-  std::string rows[2];
+  std::string rows[4];
   int row = 0;
   LiquidCrystal(int, int, int, int, int, int) {}
   void begin(int, int) {}

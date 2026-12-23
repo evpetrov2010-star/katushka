@@ -7,6 +7,8 @@ static uint32_t ticks = 0;  // 1 тик = 100 мкс
 static char pressed = 0;
 static int pins[64];
 static bool inIsr = false;
+static bool filament = true, swDown = false;
+static int enc = 3;  // состояние CLK/DT
 void TIMER1_COMPA_vect();
 static void tick() { ticks++; inIsr = true; TIMER1_COMPA_vect(); inIsr = false; }
 void mockTick() { tick(); }
@@ -18,6 +20,10 @@ void delay(uint32_t ms) { for (uint32_t i = 0; i < ms * 10; i++) tick(); }
 void pinMode(int p, int m) { if (p >= 30 && p <= 33) pins[p] = (m == OUTPUT) ? 100 : 0; }
 void digitalWrite(int p, int v) { if (!(p >= 30 && p <= 33)) pins[p] = v; }
 int digitalRead(int p) {
+  if (p == 40) return filament ? HIGH : LOW;
+  if (p == 41) return enc >> 1;
+  if (p == 42) return enc & 1;
+  if (p == 43) return swDown ? LOW : HIGH;
   static const char *K = "123A456B789C*0#D";
   if (p >= 34 && p <= 37 && pressed) {
     int i = strchr(K, pressed) - K;
@@ -32,7 +38,16 @@ static void run(uint32_t ms) { uint32_t end = ticks + ms * 10; while (ticks < en
 static void press(const char *keys) {
   for (; *keys; keys++) { pressed = *keys; run(60); pressed = 0; run(60); }
 }
-static void screen() { printf("|%s|\n|%s|\n\n", lcd.rows[0].c_str(), lcd.rows[1].c_str()); }
+static void screen() {
+  for (int i = 0; i < 4; i++) printf("|%s|\n", lcd.rows[i].c_str());
+  puts("");
+}
+static void turn(int d) {  // один щелчок энкодера
+  static const int CW[4] = {1, 0, 2, 3}, CCW[4] = {2, 0, 1, 3};
+  for (int i = 0; i < 4; i++) { enc = d > 0 ? CW[i] : CCW[i]; run(5); }
+  run(20);
+}
+static void click(int ms) { swDown = true; run(ms); swDown = false; run(50); }
 
 int main() {
   setup();
@@ -61,5 +76,34 @@ int main() {
   screen();
   assert(state == DONE && meters >= 20 && meters < 20.1f);
   assert(trv.layer >= 1 && servo.lo >= 1000 && servo.hi <= 2000);
+  // энкодер: меню, изменение значения, пауза и стоп долгим нажатием
+  press("#");
+  assert(state == MENU && menu == -1);
+  turn(1); turn(1);
+  assert(menu == I_DIAM);
+  turn(-1);
+  assert(menu == I_MATERIAL);
+  turn(1); click(100);
+  assert(state == EDIT);
+  turn(1); turn(1); click(100);
+  assert(state == MENU && cfg.value[I_DIAM] == 177);
+  turn(-1); turn(-1);
+  assert(menu == -1);
+  screen();
+  click(100);
+  assert(state == WINDING);
+  run(2000);
+  click(100);
+  assert(state == PAUSED);
+  click(1200);
+  assert(state == DONE);
+  // конец прутка: луч KY-010 открылся
+  press("##");
+  assert(state == WINDING);
+  run(2000);
+  filament = false;
+  run(500);
+  assert(state == DONE && strcmp(doneText, "KONEC") == 0);
+  screen();
   printf("20 m: %.1f min, layers %u, servo %d..%d us\nOK\n", ticks / 600000.0, trv.layer + 1, servo.lo, servo.hi);
 }

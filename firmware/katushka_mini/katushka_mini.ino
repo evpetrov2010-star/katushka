@@ -19,8 +19,8 @@ enum Item : uint8_t { I_MATERIAL, I_DIAM, I_CORE, I_TARGET, I_SPEED, I_LEFT, I_R
 const uint16_t MAGIC = 0x4D31;
 Settings cfg;
 
-const char *const NAMES[] = {"Plastik", "Prutok x0.01mm", "Bochka mm", "Dlina m (0=vsya)",
-                             "Skorost ob/min", "Levaya shcheka", "Pravaya shcheka", "Kalibr %"};
+const char *const NAMES[] = {"Plastik", "Prutok*100", "Bochka mm", "Dlina m",
+                             "Skorost", "Levaya mm", "Pravaya mm", "Kalibr %"};
 const int16_t DEFAULTS[] = {0, 175, 100, 0, 9, -30, 30, 100};
 const int16_t MINV[] = {0, 150, 30, 0, RPM_MIN, -EDGE_MAX_MM, -EDGE_MAX_MM, 70};
 const int16_t MAXV[] = {4, 300, 200, 2000, RPM_MAX, EDGE_MAX_MM, EDGE_MAX_MM, 130};
@@ -39,9 +39,32 @@ void coils(uint8_t bits) {
   for (uint8_t i = 0; i < 4; i++) digitalWrite(MOTOR_PINS[i], (bits >> i) & 1);
 }
 
+volatile int8_t encTurns = 0;
+volatile char encKey = 0;  // '#' - клик, '*' - долгое нажатие
+
+void pollEncoder() {  // 1 кГц, чтобы не терять щелчки, пока пишется экран
+  static const int8_t QUAD[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+  static uint8_t prev = 3;
+  static int8_t sub = 0;
+  prev = ((prev << 2) | (digitalRead(ENC_CLK_PIN) << 1) | digitalRead(ENC_DT_PIN)) & 0x0F;
+  sub += QUAD[prev];
+  if (sub >= ENC_COUNTS_PER_DETENT) { if (encTurns < 100) encTurns++; sub = 0; }
+  if (sub <= -ENC_COUNTS_PER_DETENT) { if (encTurns > -100) encTurns--; sub = 0; }
+
+  static uint16_t held = 0;
+  if (digitalRead(ENC_SW_PIN) == LOW) {
+    if (held < 2000) held++;
+    if (held == 800) encKey = '*';
+  } else {
+    if (held >= 30 && held < 800) encKey = '#';
+    held = 0;
+  }
+}
+
 ISR(TIMER1_COMPA_vect) {
   static uint16_t phase = 0;
-  static uint8_t ramp = 0, idx = 0;
+  static uint8_t ramp = 0, idx = 0, enc = 0;
+  if (++enc >= TICK_HZ / 1000) { enc = 0; pollEncoder(); }
 
   if (++ramp >= 50) {  // раз в 5 мс; разгон около 3 секунд
     ramp = 0;
@@ -117,14 +140,18 @@ void beep(uint8_t n) {
   while (n--) { tone(BUZZER_PIN, 2500, 100); delay(180); }
 }
 
-void show(const char *a, const char *b) {
-  char buf[17];
-  snprintf(buf, sizeof(buf), "%-16s", a);
-  lcd.setCursor(0, 0);
+void line(uint8_t row, const char *text) {
+  char buf[21];
+  snprintf(buf, sizeof(buf), "%-20s", text);
+  lcd.setCursor(0, row);
   lcd.print(buf);
-  snprintf(buf, sizeof(buf), "%-16s", b);
-  lcd.setCursor(0, 1);
-  lcd.print(buf);
+}
+
+void show(const char *a, const char *b, const char *c = "", const char *d = "") {
+  line(0, a);
+  line(1, b);
+  line(2, c);
+  line(3, d);
 }
 
 void valueText(uint8_t i, int16_t v, char *out, size_t n) {
@@ -133,24 +160,34 @@ void valueText(uint8_t i, int16_t v, char *out, size_t n) {
 }
 
 void draw() {
-  char a[24], b[24];
+  char buf[32], val[8];
   if (state == MENU) {
-    if (menu < 0) { show("> START", "A/B-menu #-pusk"); return; }
-    valueText(menu, cfg.value[menu], b, sizeof(b));
-    show(NAMES[menu], b);
+    // 4 строки из списка: START и настройки
+    int8_t first = constrain(menu - 1, -1, ITEM_COUNT - 4);
+    for (uint8_t r = 0; r < 4; r++) {
+      int8_t i = first + r;
+      char mark = i == menu ? '>' : ' ';
+      if (i < 0) snprintf(buf, sizeof(buf), "%cSTART", mark);
+      else {
+        valueText(i, cfg.value[i], val, sizeof(val));
+        snprintf(buf, sizeof(buf), "%c%-14s%5s", mark, NAMES[i], val);
+      }
+      line(r, buf);
+    }
   } else if (state == EDIT) {
-    if (hasTyped || negative) snprintf(b, sizeof(b), "? %s%d", negative ? "-" : "", typed);
-    else valueText(menu, cfg.value[menu], b, sizeof(b));
-    show(NAMES[menu], b);
+    if (hasTyped || negative) snprintf(buf, sizeof(buf), "? %s%d", negative ? "-" : "", typed);
+    else valueText(menu, cfg.value[menu], buf, sizeof(buf));
+    show(NAMES[menu], buf, "", "klik/#  - sohranit");
   } else {
-    char m[10];
+    char m[10], l1[24], l2[24], l3[24];
     dtostrf(meters, 1, 1, m);
-    snprintf(a, sizeof(a), "%s %sm", state == PAUSED ? "PAUZA" : state == DONE ? doneText : "IDET", m);
+    snprintf(l1, sizeof(l1), "Dlina %s m", m);
     int grams = (int)gramsFor(meters, cfg.value[I_DIAM] / 100.0f, DENSITY[cfg.value[I_MATERIAL]]);
     uint16_t layer;
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { layer = trv.layer; }
-    snprintf(b, sizeof(b), "%dg sl%u v%d", grams, layer + 1, cfg.value[I_SPEED]);
-    show(a, b);
+    snprintf(l2, sizeof(l2), "Ves %dg  sloi %u", grams, layer + 1);
+    snprintf(l3, sizeof(l3), "%d ob/min", cfg.value[I_SPEED]);
+    show(state == PAUSED ? "PAUZA   dolgo-STOP" : state == DONE ? doneText : "NAMOTKA", l1, l2, l3);
   }
 }
 
@@ -159,7 +196,7 @@ void save() { EEPROM.put(0, cfg); }
 bool filamentPresent() {
   if (!USE_FILAMENT_SENSOR) return true;
   static uint32_t ok = 0;
-  if (digitalRead(FILAMENT_PIN) == LOW) ok = millis();
+  if (digitalRead(FILAMENT_PIN) == FILAMENT_PRESENT) ok = millis();
   return millis() - ok < 100;
 }
 
@@ -176,7 +213,7 @@ void updateLength() {
 void startWinding() {
   int32_t left = cfg.value[I_LEFT] * 100L, right = cfg.value[I_RIGHT] * 100L;
   if (right - left < 500) { show("Oshibka:", "proverit shcheki"); beep(3); delay(1500); return; }
-  if (USE_FILAMENT_SENSOR && digitalRead(FILAMENT_PIN) != LOW) { show("Oshibka:", "net prutka"); beep(3); delay(1500); return; }
+  if (USE_FILAMENT_SENSOR && digitalRead(FILAMENT_PIN) != FILAMENT_PRESENT) { show("Oshibka:", "net prutka"); beep(3); delay(1500); return; }
   uint32_t pitch = (uint32_t)(cfg.value[I_DIAM] * PITCH_FACTOR + 0.5f);  // сотые мм
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     const_cast<Traverse &>(trv).begin(left, right, pitch, STEPS_PER_REV);
@@ -274,7 +311,10 @@ void setup() {
     for (uint8_t i = 0; i < ITEM_COUNT; i++) cfg.value[i] = DEFAULTS[i];
   }
 
-  lcd.begin(16, 2);
+  lcd.begin(20, 4);
+  pinMode(ENC_CLK_PIN, INPUT_PULLUP);
+  pinMode(ENC_DT_PIN, INPUT_PULLUP);
+  pinMode(ENC_SW_PIN, INPUT_PULLUP);
   servo.attach(SERVO_PIN);
   guideTo(0);
   light(0, 0, 1);
@@ -291,6 +331,23 @@ void setup() {
 void loop() {
   char k = readKey();
   if (k) { handleKey(k); draw(); }
+
+  int8_t turn;
+  char e;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    turn = encTurns;
+    e = encKey;
+    encTurns = 0;
+    encKey = 0;
+  }
+  if (turn) {
+    // по часовой: в меню - вниз по списку, при изменении - больше
+    bool value = state == EDIT || state == WINDING;
+    char t = (turn > 0) == value ? 'A' : 'B';
+    for (int8_t i = abs(turn); i > 0; i--) handleKey(t);
+    draw();
+  }
+  if (e) { handleKey(e); draw(); }
 
   if (state != WINDING) return;
   updateLength();
