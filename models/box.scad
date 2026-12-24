@@ -1,10 +1,12 @@
 // Один общий ящик без перегородок, крупные части - из трёх сегментов (стол 220 x 220).
-// z = 0 - верх крышки, пульт на передней стенке (y < 0).
+// Снизу отсек электроники, сверху отсек катушек под откидной крышкой.
+// z = 0 - верх средней панели (deck), пульт на передней стенке (y < 0).
 // Приёмная ось (0,0), источник (330,0), пруток идёт вдоль переда (y = -72).
 use <flat.scad>
 
-part = "assembly"; // [assembly, tray1, tray2, tray3, lid1, lid2, lid3, motor_mount, servo_post, sensor_post, turntable, coupler, sleeve, spacer, arm]
-show = "all";      // all | tray | lid | towers | rotor
+part = "assembly"; // [assembly, tray1, tray2, tray3, deck1, deck2, deck3, wall1, wall2, wall3, cover1, cover2, cover3, hinge_wall, hinge_cover, joy_clamp, motor_mount, servo_post, sensor_post, turntable, coupler, sleeve, spacer, arm]
+show = "all";      // all | tray | deck | towers | rotor | walls | cover
+open_deg = 105;      // угол открытия крышки на картинке
 
 X0 = -110; L = 550/3; D = 216;       // начало, длина секции, глубина
 wall = 2.4; lid_t = 5; bottom = -114; floor_top = -111.6;
@@ -15,7 +17,11 @@ arm_l = 50;
 $fn = 56;
 e = 0.01;
 rim = 4; rim_w = 8;   // фланцы стыков лотка
-lap = 10;             // нахлёст крышки (вполтолщины)
+lap = 10;             // нахлёст панели (вполтолщины)
+H = 90; cover_t = 3;  // высота отсека катушек и толщина крышки
+hinge_x = [-55, 385]; axis_y = D/2 + 4;
+keypad = [40, 44];    // плата клавиатуры 4x4, ширина x высота
+joy = [34.5, 27];     // плата джойстика
 
 function x_of(i) = X0 + (i - 1) * L;
 module at_servo()  { translate([pivot[0], pivot[1], 0]) rotate([0, 0, -90]) children(); }
@@ -37,6 +43,7 @@ mega_x = 90;
 
 module tray(i) {
   x = x_of(i);
+  if (i == 3) keypad_frame();
   difference() {
     union() {
       difference() {
@@ -54,11 +61,14 @@ module tray(i) {
       posts(i) translate([0, 0, bottom]) cylinder(d = 10, h = -lid_t - bottom);
       if (i == 2) {
         for (h = mega_holes) translate([mega_x + h[1], D/2 - wall - 0.3 - h[0], floor_top - e]) cylinder(d = 6.5, h = 5);
-        // бобышки джойстика (KY-023: отверстия примерно 26.5 x 20)
-        for (dx = [-13.25, 13.25], dz = [-10, 10]) front(225 + dx, -55 + dz) translate([0, wall - e, 0]) ycyl(6, 10);
+        // джойстик: упоры под углы платы и две бобышки под прижим
+        for (dx = [-1, 1], dz = [-1, 1]) front(225 + dx*(joy[0]/2 - 2), -55 + dz*(joy[1]/2 - 2)) translate([0, wall - e, 0]) ycyl(3.5, 10);
+        for (dx = [-1, 1], dz = [-1, 1]) front(225 + dx*(joy[0]/2 + 1), -55 + dz*(joy[1]/2 - 2)) translate([-0.8, wall - e, -2]) cube([1.6, 12, 4]);
+        for (dz = [-17.5, 17.5]) front(225, -55 + dz) translate([0, wall - e, 0]) ycyl(7, 11.6);
       }
     }
-    // винты крышки
+    if (i == 2) for (dz = [-17.5, 17.5]) front(225, -55 + dz) translate([0, wall + 3, 0]) ycyl(2.7, 12);
+    // винты панели
     posts(i) translate([0, 0, -lid_t - 14]) cylinder(d = 2.7, h = 15);
     // болты M3 на стыках сегментов
     for (px = concat(i > 1 ? [x] : [], i < 3 ? [x + L] : [])) translate([px - 6, 0, 0]) {
@@ -70,9 +80,8 @@ module tray(i) {
       // LCD 2004A: окно 98 x 40, отверстия 93 x 55
       front(130, -55) translate([-49, -1, -20.2]) cube([98, wall + 2, 40.4]);
       for (dx = [-46.5, 46.5], dz = [-27.5, 27.5]) front(130 + dx, -55 + dz) translate([0, -1, 0]) ycyl(2.8, wall + 2);
-      // джойстик: отверстие под стик и пилоты в бобышках
+      // джойстик: отверстие под стик
       front(225, -55) translate([0, -1, 0]) ycyl(22, wall + 2);
-      for (dx = [-13.25, 13.25], dz = [-10, 10]) front(225 + dx, -55 + dz) translate([0, 2, 0]) ycyl(2.4, 14);
       // RGB-светодиод и отверстия зуммера
       front(225, -18) translate([0, -1, 0]) ycyl(8, wall + 2);
       for (dx = [-6, -2, 2, 6], dz = [-4, 0, 4]) front(225 + dx, -95 + dz) translate([0, -1, 0]) ycyl(2, wall + 2);
@@ -82,11 +91,8 @@ module tray(i) {
       back(210, -40) translate([0, -wall - 1, 0]) ycyl(7.5, wall + 2);
       for (k = [0:9]) back(95 + k*8, -50) translate([0, -wall - 1, 0]) cube([3, wall + 2, 30]);
     }
-    if (i == 3) {
-      // мембранная клавиатура 69 x 77: площадка под наклейку и щель под шлейф
-      front(310, -55) translate([-35, -1, -39]) cube([70, 1.6, 78]);
-      front(310, -55) translate([-12, -1, -38]) cube([24, wall + 2, 4]);
-    }
+    if (i == 3) // щель под провода клавиатуры, внутри рамки у нижнего края
+      front(310, -55) translate([-15, -1, -keypad[1]/2 + 1]) cube([30, wall + 2, 5]);
   }
 }
 
@@ -97,7 +103,15 @@ module bearing_axis(cx) {   // вырезы под два 608
   translate([cx, 0, -27]) cylinder(d = 22.2, h = 8);
 }
 
-module lid(i) {
+// Рамка снаружи под плату клавиатуры (на двустороннем скотче)
+module keypad_frame() {
+  front(310, -55) difference() {
+    translate([-keypad[0]/2 - 2, -2, -keypad[1]/2 - 2]) cube([keypad[0] + 4, 2 + e, keypad[1] + 4]);
+    translate([-keypad[0]/2 - 0.3, -3, -keypad[1]/2 - 0.3]) cube([keypad[0] + 0.6, 4, keypad[1] + 0.6]);
+  }
+}
+
+module deck(i) {
   x = x_of(i);
   axis = i == 1 ? 0 : i == 3 ? src_x : undef;
   lip_a = i == 1 ? x + wall + 0.3 : x + lap + 0.5;
@@ -126,12 +140,94 @@ module lid(i) {
       translate([0, 0, -1.7]) cylinder(d1 = 3.4, d2 = 6.4, h = 1.7 + e);
     }
     if (i < 3) for (y = [-70, 0, 70]) translate([x + L + lap/2, y, -lid_t - 1]) cylinder(d = 3.4, h = lid_t + 2);
+    for (p = wall_tabs(i)) translate([p[0], p[1], -lid_t - 1]) cylinder(d = 2.7, h = lid_t + 2);  // стенки отсека
     if (i == 1) for (a = [45:90:315]) rotate([0, 0, a]) translate([42, 0, -lid_t - e]) cylinder(d = 2.7, h = 4);
     if (i == 2) {
       at_servo()  for (p = servo_feet)  translate([p[0], p[1], -lid_t - 1]) cylinder(d = 2.7, h = lid_t + 2);
       at_sensor() for (p = sensor_feet) translate([p[0], p[1], -lid_t - 1]) cylinder(d = 2.7, h = lid_t + 2);
       for (p = [[160, 20], [172, -20]]) translate([p[0], p[1], -10]) cylinder(d = 10, h = 12);  // провода
     }
+  }
+}
+
+// ---------- Отсек катушек ----------
+function wall_tabs(i) = [for (x = [x_of(i) + 22, x_of(i) + L - 22], y = [-1, 1]) [x, y*(D/2 - wall - 6)]];
+
+module spool_wall(i) {
+  x = x_of(i);
+  difference() {
+    union() {
+      difference() {
+        translate([x, -D/2, 0]) cube([L, D, H]);
+        x1 = i == 1 ? x + wall : x - 1;
+        x2 = i == 3 ? x + L - wall : x + L + 1;
+        translate([x1, -D/2 + wall, -1]) cube([x2 - x1, D - 2*wall, H + 2]);
+      }
+      for (fx = concat(i > 1 ? [x] : [], i < 3 ? [x + L - rim] : []), y = [-D/2 + wall - e, D/2 - wall - 8 + e])
+        translate([fx, y, 0]) cube([rim, 8, H - 6]);
+      for (p = wall_tabs(i)) translate([p[0] - 6, p[1] - 6, 0]) cube([12, 12, 4]);
+    }
+    for (p = wall_tabs(i)) translate([p[0], p[1], -1]) cylinder(d = 3.4, h = 6);
+    for (px = concat(i > 1 ? [x] : [], i < 3 ? [x + L] : []), y = [-1, 1], z = [20, 70])
+      translate([px - 6, y*(D/2 - wall - 4.5), z]) rotate([0, 90, 0]) cylinder(d = 3.4, h = 12);
+    for (hx = hinge_x, dx = [-15, 15]) translate([hx + dx, D/2 - wall - 1, H - 17]) ycyl(3.4, wall + 2);
+    if (i == 2) translate([(x + L/2), -D/2 - 1, H]) ycyl(26, wall + 2);   // выемка под пальцы
+  }
+}
+
+module cover(i) {
+  x = x_of(i);
+  a = i == 1 ? x + wall + 0.4 : x + rim + 0.5;
+  b = i == 3 ? x + L - wall - 0.4 : x + L - rim - 0.5;
+  difference() {
+    union() {
+      translate([x, -D/2, H]) cube([L, D, cover_t]);
+      // бортик внутрь стенок
+      for (y = [-D/2 + wall + 0.4, D/2 - wall - 2.4]) translate([a, y, H - 5]) cube([b - a, 2, 5 + e]);
+      if (i != 2) translate([i == 1 ? a : b - 2, -D/2 + wall + 0.4, H - 5]) cube([2, D - 2*wall - 0.8, 5 + e]);
+      // рёбра стыков
+      for (fx = concat(i > 1 ? [x] : [], i < 3 ? [x + L - 4] : [])) translate([fx, -90, H - 10]) cube([4, 180, 10 + e]);
+    }
+    for (px = concat(i > 1 ? [x] : [], i < 3 ? [x + L] : []), y = [-60, 0, 60])
+      translate([px - 6, y, H - 5]) rotate([0, 90, 0]) cylinder(d = 3.4, h = 12);
+    for (hx = hinge_x, dx = [-5, 5]) translate([hx + dx, D/2 - 10, H - 1]) cylinder(d = 3.4, h = cover_t + 2);
+  }
+}
+
+// Петля из двух половин, ось - болт M3x45. Начало: x - середина, y - стенка, z - верх стенки.
+module knuckle(x0, w) { translate([x0, 4, 0]) rotate([0, 90, 0]) cylinder(d = 8, h = w); }
+module pin_hole() { translate([-25, 4, 0]) rotate([0, 90, 0]) cylinder(d = 3.4, h = 50); }
+
+module hinge_wall() {
+  difference() {
+    union() {
+      translate([-20, 0, -22]) cube([40, 3, 18]);
+      for (x0 = [-20, 10]) hull() { knuckle(x0, 10); translate([x0, 0, -12]) cube([10, 3, 8]); }
+    }
+    pin_hole();
+    for (dx = [-15, 15]) translate([dx, -1, -17]) ycyl(3.4, 8);
+  }
+}
+
+module hinge_cover() {   // хвостик за осью - упор примерно на 105 градусах
+  difference() {
+    union() {
+      translate([-9.7, -16, cover_t]) cube([19.4, 34, 3]);
+      hull() { knuckle(-9.7, 19.4); translate([-9.7, 0.3, cover_t]) cube([19.4, 7.4, 3]); }
+    }
+    pin_hole();
+    for (dx = [-5, 5]) translate([dx, -10, cover_t - 1]) cylinder(d = 3.4, h = 6);
+  }
+}
+
+module cover_opened() {
+  translate([0, axis_y, H]) rotate([-open_deg, 0, 0]) translate([0, -axis_y, -H]) children();
+}
+
+module joy_clamp() {   // прижимает плату джойстика сзади
+  difference() {
+    translate([-5, -22, 0]) cube([10, 44, 3]);
+    for (y = [-17.5, 17.5]) translate([0, y, -1]) cylinder(d = 3.4, h = 5);
   }
 }
 
@@ -191,7 +287,15 @@ module sensor_post() {
 module group(n) { if (show == "all" || show == n) children(); }
 module assembly() {
   group("tray") for (i = [1:3]) tray(i);
-  group("lid") for (i = [1:3]) lid(i);
+  group("deck") for (i = [1:3]) deck(i);
+  group("walls") {
+    for (i = [1:3]) spool_wall(i);
+    for (hx = hinge_x) translate([hx, D/2, H]) hinge_wall();
+  }
+  group("cover") cover_opened() {
+    for (i = [1:3]) cover(i);
+    for (hx = hinge_x) translate([hx, D/2, H]) hinge_cover();
+  }
   group("towers") { at_servo() servo_post(); at_sensor() sensor_post(); }
   group("rotor") {
     for (x = [0, src_x]) translate([x, 0, 1.5]) turntable();
@@ -203,8 +307,13 @@ if (part == "assembly") assembly();
 // всё развёрнуто для печати
 for (i = [1:3]) {
   if (part == str("tray", i)) translate([-x_of(i) - L/2, 0, -bottom]) tray(i);
-  if (part == str("lid", i)) translate([x_of(i) + L/2, 0, 0]) rotate([0, 180, 0]) lid(i);
+  if (part == str("deck", i)) translate([x_of(i) + L/2, 0, 0]) rotate([0, 180, 0]) deck(i);
+  if (part == str("wall", i)) translate([-x_of(i) - L/2, 0, 0]) spool_wall(i);
+  if (part == str("cover", i)) translate([x_of(i) + L/2, 0, H + cover_t]) rotate([0, 180, 0]) cover(i);
 }
+if (part == "hinge_wall") translate([0, 0, 20]) rotate([0, 90, 0]) hinge_wall();
+if (part == "hinge_cover") translate([0, 0, 9.7]) rotate([0, 90, 0]) hinge_cover();
+if (part == "joy_clamp") joy_clamp();
 if (part == "motor_mount") translate([0, 0, 68]) motor_mount();
 if (part == "servo_post") servo_post();
 if (part == "sensor_post") sensor_post();
