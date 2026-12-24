@@ -12,6 +12,9 @@ using std::asin;
 #define INPUT 0
 #define OUTPUT 1
 #define INPUT_PULLUP 2
+#define A0 54
+#define A1 55
+int analogRead(int);
 #define F_CPU 16000000UL
 #define _BV(x) (1 << (x))
 #define WGM12 3

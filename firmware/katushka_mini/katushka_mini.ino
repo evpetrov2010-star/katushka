@@ -16,12 +16,12 @@ struct Settings {
   int16_t value[8];  // см. enum Item
 };
 enum Item : uint8_t { I_MATERIAL, I_DIAM, I_CORE, I_TARGET, I_SPEED, I_LEFT, I_RIGHT, I_CALIB, ITEM_COUNT };
-const uint16_t MAGIC = 0x4D31;
+const uint16_t MAGIC = 0x4D32;
 Settings cfg;
 
 const char *const NAMES[] = {"Plastik", "Prutok*100", "Bochka mm", "Dlina m",
                              "Skorost", "Levaya mm", "Pravaya mm", "Kalibr %"};
-const int16_t DEFAULTS[] = {0, 175, 100, 0, 9, -30, 30, 100};
+const int16_t DEFAULTS[] = {0, 175, 90, 0, 9, -27, 27, 100};
 const int16_t MINV[] = {0, 150, 30, 0, RPM_MIN, -EDGE_MAX_MM, -EDGE_MAX_MM, 70};
 const int16_t MAXV[] = {4, 300, 200, 2000, RPM_MAX, EDGE_MAX_MM, EDGE_MAX_MM, 130};
 const char *const MATERIALS[] = {"PLA", "PETG", "ABS", "TPU", "NYLON"};
@@ -39,32 +39,9 @@ void coils(uint8_t bits) {
   for (uint8_t i = 0; i < 4; i++) digitalWrite(MOTOR_PINS[i], (bits >> i) & 1);
 }
 
-volatile int8_t encTurns = 0;
-volatile char encKey = 0;  // '#' - клик, '*' - долгое нажатие
-
-void pollEncoder() {  // 1 кГц, чтобы не терять щелчки, пока пишется экран
-  static const int8_t QUAD[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
-  static uint8_t prev = 3;
-  static int8_t sub = 0;
-  prev = ((prev << 2) | (digitalRead(ENC_CLK_PIN) << 1) | digitalRead(ENC_DT_PIN)) & 0x0F;
-  sub += QUAD[prev];
-  if (sub >= ENC_COUNTS_PER_DETENT) { if (encTurns < 100) encTurns++; sub = 0; }
-  if (sub <= -ENC_COUNTS_PER_DETENT) { if (encTurns > -100) encTurns--; sub = 0; }
-
-  static uint16_t held = 0;
-  if (digitalRead(ENC_SW_PIN) == LOW) {
-    if (held < 2000) held++;
-    if (held == 800) encKey = '*';
-  } else {
-    if (held >= 30 && held < 800) encKey = '#';
-    held = 0;
-  }
-}
-
 ISR(TIMER1_COMPA_vect) {
   static uint16_t phase = 0;
-  static uint8_t ramp = 0, idx = 0, enc = 0;
-  if (++enc >= TICK_HZ / 1000) { enc = 0; pollEncoder(); }
+  static uint8_t ramp = 0, idx = 0;
 
   if (++ramp >= 50) {  // раз в 5 мс; разгон около 3 секунд
     ramp = 0;
@@ -117,6 +94,32 @@ char readKey() {
   char k = scanKeys();
   if (k != last) { last = k; since = millis(); }
   if (millis() - since >= 25 && k != stable) { stable = k; return k; }
+  return 0;
+}
+
+// ---------- Джойстик ----------
+// Возвращает -1, 0 или +1; при удержании повторяет
+int8_t joyAxis(uint8_t pin, bool invert, int8_t &held, uint32_t &next) {
+  int v = analogRead(pin);  // середина около 512
+  int8_t dir = v > 800 ? 1 : v < 220 ? -1 : 0;
+  if (invert) dir = -dir;
+  if (dir == 0) { held = 0; return 0; }
+  if (dir != held) { held = dir; next = millis() + 500; return dir; }
+  if ((int32_t)(millis() - next) >= 0) { next += 150; return dir; }
+  return 0;
+}
+
+// Клик кнопки - '#', долгое нажатие - '*'
+char joyButton() {
+  static bool down = false, longSent = false;
+  static uint32_t since = 0;
+  if (digitalRead(JOY_SW_PIN) == LOW) {
+    if (!down) { down = true; longSent = false; since = millis(); }
+    if (!longSent && millis() - since >= 800) { longSent = true; return '*'; }
+  } else if (down) {
+    down = false;
+    if (!longSent && millis() - since >= 30) return '#';
+  }
   return 0;
 }
 
@@ -312,9 +315,7 @@ void setup() {
   }
 
   lcd.begin(20, 4);
-  pinMode(ENC_CLK_PIN, INPUT_PULLUP);
-  pinMode(ENC_DT_PIN, INPUT_PULLUP);
-  pinMode(ENC_SW_PIN, INPUT_PULLUP);
+  pinMode(JOY_SW_PIN, INPUT_PULLUP);
   servo.attach(SERVO_PIN);
   guideTo(0);
   light(0, 0, 1);
@@ -332,22 +333,21 @@ void loop() {
   char k = readKey();
   if (k) { handleKey(k); draw(); }
 
-  int8_t turn;
-  char e;
-  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    turn = encTurns;
-    e = encKey;
-    encTurns = 0;
-    encKey = 0;
-  }
-  if (turn) {
-    // по часовой: в меню - вниз по списку, при изменении - больше
-    bool value = state == EDIT || state == WINDING;
-    char t = (turn > 0) == value ? 'A' : 'B';
-    for (int8_t i = abs(turn); i > 0; i--) handleKey(t);
+  // Вверх/вниз - как клавиши A/B
+  static int8_t heldY = 0, heldX = 0;
+  static uint32_t nextY = 0, nextX = 0;
+  int8_t y = joyAxis(JOY_Y_PIN, !JOY_INVERT_Y, heldY, nextY);  // у модуля "вверх" - меньше 512
+  if (y) { handleKey(y > 0 ? 'A' : 'B'); draw(); }
+  // Влево/вправо при изменении числа - шаг 10
+  int8_t x = joyAxis(JOY_X_PIN, JOY_INVERT_X, heldX, nextX);
+  if (x && state == EDIT && menu != I_MATERIAL) {
+    changeValue(menu, cfg.value[menu] + x * 10);
+    hasTyped = negative = false;
+    typed = 0;
     draw();
   }
-  if (e) { handleKey(e); draw(); }
+  char b = joyButton();
+  if (b) { handleKey(b); draw(); }
 
   if (state != WINDING) return;
   updateLength();

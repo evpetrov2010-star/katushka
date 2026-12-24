@@ -8,7 +8,7 @@ static char pressed = 0;
 static int pins[64];
 static bool inIsr = false;
 static bool filament = true, swDown = false;
-static int enc = 3;  // состояние CLK/DT
+static int joyX = 512, joyY = 512;
 void TIMER1_COMPA_vect();
 static void tick() { ticks++; inIsr = true; TIMER1_COMPA_vect(); inIsr = false; }
 void mockTick() { tick(); }
@@ -19,10 +19,9 @@ uint32_t millis() {
 void delay(uint32_t ms) { for (uint32_t i = 0; i < ms * 10; i++) tick(); }
 void pinMode(int p, int m) { if (p >= 30 && p <= 33) pins[p] = (m == OUTPUT) ? 100 : 0; }
 void digitalWrite(int p, int v) { if (!(p >= 30 && p <= 33)) pins[p] = v; }
+int analogRead(int p) { return p == A0 ? joyX : joyY; }
 int digitalRead(int p) {
   if (p == 40) return filament ? HIGH : LOW;
-  if (p == 41) return enc >> 1;
-  if (p == 42) return enc & 1;
   if (p == 43) return swDown ? LOW : HIGH;
   static const char *K = "123A456B789C*0#D";
   if (p >= 34 && p <= 37 && pressed) {
@@ -42,13 +41,10 @@ static void screen() {
   for (int i = 0; i < 4; i++) printf("|%s|\n", lcd.rows[i].c_str());
   puts("");
 }
-static void turn(int d) {  // один щелчок энкодера
-  static const int CW[4] = {1, 0, 2, 3}, CCW[4] = {2, 0, 1, 3};
-  for (int i = 0; i < 4; i++) { enc = d > 0 ? CW[i] : CCW[i]; run(5); }
-  run(20);
-}
+static void stick(int &axis, int v) { axis = v; run(100); axis = 512; run(100); }
+static void down() { stick(joyY, 1023); }
+static void up() { stick(joyY, 0); }
 static void click(int ms) { swDown = true; run(ms); swDown = false; run(50); }
-
 int main() {
   setup();
   screen();
@@ -76,18 +72,26 @@ int main() {
   screen();
   assert(state == DONE && meters >= 20 && meters < 20.1f);
   assert(trv.layer >= 1 && servo.lo >= 1000 && servo.hi <= 2000);
-  // энкодер: меню, изменение значения, пауза и стоп долгим нажатием
+  // джойстик: меню, изменение значения, пауза и стоп долгим нажатием
   press("#");
   assert(state == MENU && menu == -1);
-  turn(1); turn(1);
+  down(); down();
   assert(menu == I_DIAM);
-  turn(-1);
+  up();
   assert(menu == I_MATERIAL);
-  turn(1); click(100);
+  down(); click(100);
   assert(state == EDIT);
-  turn(1); turn(1); click(100);
+  up(); up(); click(100);
   assert(state == MENU && cfg.value[I_DIAM] == 177);
-  turn(-1); turn(-1);
+  click(100);
+  stick(joyX, 1023);
+  assert(cfg.value[I_DIAM] == 187);
+  stick(joyX, 0);
+  assert(cfg.value[I_DIAM] == 177);
+  click(100);
+  joyY = 1023; run(1200); joyY = 512; run(100);  // удержание повторяет
+  assert(menu > I_CORE);
+  while (menu != -1) up();
   assert(menu == -1);
   screen();
   click(100);

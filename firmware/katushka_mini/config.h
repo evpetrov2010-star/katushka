@@ -1,4 +1,4 @@
-// Мини-версия: Arduino Mega 2560, 28BYJ-48 + ULN2003, SG90, LCD 2004A, энкодер KY-040, клавиатура 4x4.
+// Мини-версия: Arduino Mega 2560, 28BYJ-48 + ULN2003, SG90, LCD 2004A, джойстик, клавиатура 4x4.
 #pragma once
 
 // LCD 2004A без I2C: RS, E, D4..D7 (RW -> GND, V0 -> средний вывод потенциометра)
@@ -15,11 +15,12 @@ const uint8_t MOTOR_PINS[4] = {8, 9, 10, 11};  // IN1..IN4 платы ULN2003
 #define LED_G_PIN     5
 #define LED_B_PIN     6
 
-// Энкодер KY-040
-#define ENC_CLK_PIN  41
-#define ENC_DT_PIN   42
-#define ENC_SW_PIN   43
-#define ENC_COUNTS_PER_DETENT 4   // щелчок срабатывает через раз -> 2
+// Модуль джойстика: VRx, VRy, SW (+5V и GND)
+#define JOY_X_PIN    A0
+#define JOY_Y_PIN    A1
+#define JOY_SW_PIN   43
+#define JOY_INVERT_X 0            // влево/вправо наоборот -> 1
+#define JOY_INVERT_Y 0            // вверх/вниз наоборот -> 1
 
 // Датчик прутка: оптический прерыватель KY-010, пруток перекрывает луч.
 // Если при заправленном прутке пишет "net prutka", замените HIGH на LOW.
