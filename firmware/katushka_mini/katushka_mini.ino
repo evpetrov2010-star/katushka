@@ -1,4 +1,4 @@
-// Мини-перемотчик филамента. Плата: Arduino Mega 2560.
+// Перемотчик филамента. Плата: Arduino Mega 2560.
 // Библиотеки LiquidCrystal и Servo входят в Arduino IDE.
 #include <Arduino.h>
 #include <EEPROM.h>
@@ -13,74 +13,50 @@ Servo servo;
 
 struct Settings {
   uint16_t magic;
-  int16_t value[8];  // см. enum Item
+  int16_t value[9];  // см. enum Item
 };
-enum Item : uint8_t { I_MATERIAL, I_DIAM, I_CORE, I_TARGET, I_SPEED, I_LEFT, I_RIGHT, I_CALIB, ITEM_COUNT };
-const uint16_t MAGIC = 0x4D31;
+enum Item : uint8_t { I_SPOOL, I_MATERIAL, I_DIAM, I_CORE, I_TARGET, I_SPEED, I_LEFT, I_RIGHT, I_CALIB, ITEM_COUNT };
+const uint16_t MAGIC = 0x4E31;
 Settings cfg;
 
-const char *const NAMES[] = {"Plastik", "Prutok*100", "Bochka mm", "Dlina m",
-                             "Skorost", "Levaya mm", "Pravaya mm", "Kalibr %"};
-const int16_t DEFAULTS[] = {0, 175, 100, 0, 9, -30, 30, 100};
-const int16_t MINV[] = {0, 150, 30, 0, RPM_MIN, -EDGE_MAX_MM, -EDGE_MAX_MM, 70};
-const int16_t MAXV[] = {4, 300, 200, 2000, RPM_MAX, EDGE_MAX_MM, EDGE_MAX_MM, 130};
+const char *const NAMES[] = {"Katushka", "Plastik", "Prutok*100", "Bochka mm", "Dlina m",
+                             "Skorost", "Nizh.shcheka", "Verh.shcheka", "Kalibr %"};
+const int16_t DEFAULTS[] = {0, 0, 175, 90, 0, 60, -27, 27, 100};
+const int16_t MINV[] = {0, 0, 150, 30, 0, RPM_MIN, -EDGE_MAX_MM, -EDGE_MAX_MM, 70};
+const int16_t MAXV[] = {2, 4, 300, 200, 2000, RPM_MAX, EDGE_MAX_MM, EDGE_MAX_MM, 130};
+// Готовые катушки: пластиковая (внутри 55 мм), картонная (62 мм), своя
+const char *const SPOOLS[] = {"PLAST", "KARTON", "SVOYA"};
+const int16_t SPOOL_HALF[] = {27, 31};
 const char *const MATERIALS[] = {"PLA", "PETG", "ABS", "TPU", "NYLON"};
 const float DENSITY[] = {1.24f, 1.27f, 1.04f, 1.21f, 1.14f};
 
-// ---------- Мотор и укладчик: прерывание 10 кГц ----------
-const uint16_t TICK_HZ = 10000;
-volatile Traverse trv;               // положение укладчика в сотых долях мм
+// ---------- Мотор и укладчик: прерывание 20 кГц ----------
+const uint16_t TICK_HZ = 20000;
+volatile Traverse trv;               // положение укладчика в сотых долях мм от середины
 volatile uint16_t targetInc = 0, curInc = 0;
 volatile uint32_t stepCount = 0;
 
-const uint8_t HALF_STEP[8] = {0b0001, 0b0011, 0b0010, 0b0110, 0b0100, 0b1100, 0b1000, 0b1001};
-
-void coils(uint8_t bits) {
-  for (uint8_t i = 0; i < 4; i++) digitalWrite(MOTOR_PINS[i], (bits >> i) & 1);
-}
-
-volatile int8_t encTurns = 0;
-volatile char encKey = 0;  // '#' - клик, '*' - долгое нажатие
-
-void pollEncoder() {  // 1 кГц, чтобы не терять щелчки, пока пишется экран
-  static const int8_t QUAD[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
-  static uint8_t prev = 3;
-  static int8_t sub = 0;
-  prev = ((prev << 2) | (digitalRead(ENC_CLK_PIN) << 1) | digitalRead(ENC_DT_PIN)) & 0x0F;
-  sub += QUAD[prev];
-  if (sub >= ENC_COUNTS_PER_DETENT) { if (encTurns < 100) encTurns++; sub = 0; }
-  if (sub <= -ENC_COUNTS_PER_DETENT) { if (encTurns > -100) encTurns--; sub = 0; }
-
-  static uint16_t held = 0;
-  if (digitalRead(ENC_SW_PIN) == LOW) {
-    if (held < 2000) held++;
-    if (held == 800) encKey = '*';
-  } else {
-    if (held >= 30 && held < 800) encKey = '#';
-    held = 0;
-  }
-}
-
 ISR(TIMER1_COMPA_vect) {
   static uint16_t phase = 0;
-  static uint8_t ramp = 0, idx = 0, enc = 0;
-  if (++enc >= TICK_HZ / 1000) { enc = 0; pollEncoder(); }
+  static uint8_t ramp = 0;
 
-  if (++ramp >= 50) {  // раз в 5 мс; разгон около 3 секунд
+  if (++ramp >= 100) {  // раз в 5 мс; до 60 об/мин около 2 секунд
     ramp = 0;
-    if (curInc < targetInc) curInc += min((uint16_t)10, (uint16_t)(targetInc - curInc));
-    else if (curInc > targetInc) curInc -= min((uint16_t)30, (uint16_t)(curInc - targetInc));
+    if (curInc < targetInc) curInc += min((uint16_t)26, (uint16_t)(targetInc - curInc));
+    else if (curInc > targetInc) curInc -= min((uint16_t)78, (uint16_t)(curInc - targetInc));
   }
   if (curInc == 0) return;
   uint16_t before = phase;
   phase += curInc;
   if (phase >= before) return;
 
-  idx = (idx + (MOTOR_DIR_INVERT ? 7 : 1)) & 7;
-  coils(HALF_STEP[idx]);
+  digitalWrite(STEP_PIN, HIGH);
   const_cast<Traverse &>(trv).onSpoolStep();
   stepCount++;
+  digitalWrite(STEP_PIN, LOW);
 }
+
+void motorEnable(bool on) { digitalWrite(EN_PIN, on ? LOW : HIGH); }
 
 void setSpeed(int16_t rpm) {
   uint16_t inc = (uint32_t)rpm * STEPS_PER_REV * 65536ULL / 60 / TICK_HZ;
@@ -120,6 +96,32 @@ char readKey() {
   return 0;
 }
 
+// ---------- Джойстик ----------
+// Возвращает -1, 0 или +1; при удержании повторяет
+int8_t joyAxis(uint8_t pin, bool invert, int8_t &held, uint32_t &next) {
+  int v = analogRead(pin);  // середина около 512
+  int8_t dir = v > 800 ? 1 : v < 220 ? -1 : 0;
+  if (invert) dir = -dir;
+  if (dir == 0) { held = 0; return 0; }
+  if (dir != held) { held = dir; next = millis() + 500; return dir; }
+  if ((int32_t)(millis() - next) >= 0) { next += 150; return dir; }
+  return 0;
+}
+
+// Клик кнопки - '#', долгое нажатие - '*'
+char joyButton() {
+  static bool down = false, longSent = false;
+  static uint32_t since = 0;
+  if (digitalRead(JOY_SW_PIN) == LOW) {
+    if (!down) { down = true; longSent = false; since = millis(); }
+    if (!longSent && millis() - since >= 800) { longSent = true; return '*'; }
+  } else if (down) {
+    down = false;
+    if (!longSent && millis() - since >= 30) return '#';
+  }
+  return 0;
+}
+
 // ---------- Интерфейс ----------
 enum State : uint8_t { MENU, EDIT, WINDING, PAUSED, DONE };
 State state = MENU;
@@ -155,7 +157,8 @@ void show(const char *a, const char *b, const char *c = "", const char *d = "") 
 }
 
 void valueText(uint8_t i, int16_t v, char *out, size_t n) {
-  if (i == I_MATERIAL) snprintf(out, n, "%s", MATERIALS[v]);
+  if (i == I_SPOOL) snprintf(out, n, "%s", SPOOLS[v]);
+  else if (i == I_MATERIAL) snprintf(out, n, "%s", MATERIALS[v]);
   else snprintf(out, n, "%d", v);
 }
 
@@ -170,7 +173,7 @@ void draw() {
       if (i < 0) snprintf(buf, sizeof(buf), "%cSTART", mark);
       else {
         valueText(i, cfg.value[i], val, sizeof(val));
-        snprintf(buf, sizeof(buf), "%c%-14s%5s", mark, NAMES[i], val);
+        snprintf(buf, sizeof(buf), "%c%-13s%6s", mark, NAMES[i], val);
       }
       line(r, buf);
     }
@@ -223,19 +226,24 @@ void startWinding() {
   meters = 0;
   guideTo(left);
   delay(600);  // даём серве доехать
+  digitalWrite(DIR_PIN, MOTOR_DIR_INVERT ? LOW : HIGH);
+  motorEnable(true);
   state = WINDING;
   light(0, 1, 0);
   setSpeed(cfg.value[I_SPEED]);
 }
 
-void stopMotor(State next, const char *text) {
+// hard: стоп без торможения, чтобы хвост прутка не выскочил
+void stopMotor(State next, const char *text, bool hard = false) {
   setSpeed(0);
+  if (hard) ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { curInc = 0; }
   while (true) {  // плавная остановка
     uint16_t v;
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { v = curInc; }
     if (!v) break;
   }
-  coils(0);  // без тока не греется, редуктор сам держит катушку
+  // на паузе мотор держит натяжение, в конце - отпускаем
+  if (next == DONE) motorEnable(false);
   updateLength();
   state = next;
   doneText = text;
@@ -245,6 +253,11 @@ void stopMotor(State next, const char *text) {
 
 void changeValue(uint8_t i, int32_t v) {
   cfg.value[i] = constrain(v, (int32_t)MINV[i], (int32_t)MAXV[i]);
+  if (i == I_SPOOL && cfg.value[i] < 2) {
+    cfg.value[I_LEFT] = -SPOOL_HALF[cfg.value[i]];
+    cfg.value[I_RIGHT] = SPOOL_HALF[cfg.value[i]];
+  }
+  if (i == I_LEFT || i == I_RIGHT) cfg.value[I_SPOOL] = 2;
   if (i == I_LEFT || i == I_RIGHT) guideTo(cfg.value[i] * 100L);
 }
 
@@ -279,7 +292,7 @@ void handleKey(char k) {
       break;
     case WINDING:
       if (k == 'A' || k == 'B') {
-        changeValue(I_SPEED, cfg.value[I_SPEED] + (k == 'A' ? 1 : -1));
+        changeValue(I_SPEED, cfg.value[I_SPEED] + (k == 'A' ? 5 : -5));
         setSpeed(cfg.value[I_SPEED]);
       }
       if (k == '#' || k == '*') stopMotor(PAUSED, "");
@@ -295,10 +308,11 @@ void handleKey(char k) {
 }
 
 void setup() {
-  for (uint8_t i = 0; i < 4; i++) {
-    pinMode(MOTOR_PINS[i], OUTPUT);
-    pinMode(COL_PINS[i], INPUT_PULLUP);
-  }
+  pinMode(EN_PIN, OUTPUT);
+  motorEnable(false);
+  pinMode(STEP_PIN, OUTPUT);
+  pinMode(DIR_PIN, OUTPUT);
+  for (uint8_t i = 0; i < 4; i++) pinMode(COL_PINS[i], INPUT_PULLUP);
   pinMode(LED_R_PIN, OUTPUT);
   pinMode(LED_G_PIN, OUTPUT);
   pinMode(LED_B_PIN, OUTPUT);
@@ -312,14 +326,12 @@ void setup() {
   }
 
   lcd.begin(20, 4);
-  pinMode(ENC_CLK_PIN, INPUT_PULLUP);
-  pinMode(ENC_DT_PIN, INPUT_PULLUP);
-  pinMode(ENC_SW_PIN, INPUT_PULLUP);
+  pinMode(JOY_SW_PIN, INPUT_PULLUP);
   servo.attach(SERVO_PIN);
   guideTo(0);
   light(0, 0, 1);
 
-  noInterrupts();  // Timer1: CTC, 10 кГц (Servo на Mega использует Timer5)
+  noInterrupts();  // Timer1: CTC, 20 кГц (Servo на Mega использует Timer5)
   TCCR1A = 0;
   TCCR1B = _BV(WGM12) | _BV(CS11);
   OCR1A = F_CPU / 8 / TICK_HZ - 1;
@@ -332,22 +344,21 @@ void loop() {
   char k = readKey();
   if (k) { handleKey(k); draw(); }
 
-  int8_t turn;
-  char e;
-  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    turn = encTurns;
-    e = encKey;
-    encTurns = 0;
-    encKey = 0;
-  }
-  if (turn) {
-    // по часовой: в меню - вниз по списку, при изменении - больше
-    bool value = state == EDIT || state == WINDING;
-    char t = (turn > 0) == value ? 'A' : 'B';
-    for (int8_t i = abs(turn); i > 0; i--) handleKey(t);
+  // Вверх/вниз - как клавиши A/B
+  static int8_t heldY = 0, heldX = 0;
+  static uint32_t nextY = 0, nextX = 0;
+  int8_t y = joyAxis(JOY_Y_PIN, !JOY_INVERT_Y, heldY, nextY);  // у модуля "вверх" - меньше 512
+  if (y) { handleKey(y > 0 ? 'A' : 'B'); draw(); }
+  // Влево/вправо при изменении числа - шаг 10
+  int8_t x = joyAxis(JOY_X_PIN, JOY_INVERT_X, heldX, nextX);
+  if (x && state == EDIT && menu != I_MATERIAL && menu != I_SPOOL) {
+    changeValue(menu, cfg.value[menu] + x * 10);
+    hasTyped = negative = false;
+    typed = 0;
     draw();
   }
-  if (e) { handleKey(e); draw(); }
+  char b = joyButton();
+  if (b) { handleKey(b); draw(); }
 
   if (state != WINDING) return;
   updateLength();
@@ -359,7 +370,7 @@ void loop() {
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { pos = trv.pos; }
     guideTo(pos);
   }
-  if (!filamentPresent()) { stopMotor(DONE, "KONEC"); draw(); }
+  if (!filamentPresent()) { stopMotor(DONE, "KONEC", true); draw(); }
   else if (cfg.value[I_TARGET] && meters >= cfg.value[I_TARGET]) { stopMotor(DONE, "GOTOVO"); draw(); }
   else if (millis() - lastDraw >= 500) { lastDraw = millis(); draw(); }
 }
