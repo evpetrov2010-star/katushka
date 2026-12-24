@@ -1,11 +1,11 @@
 // Один общий ящик без перегородок, крупные части - из трёх сегментов (стол 220 x 220).
 // Снизу отсек электроники, сверху отсек катушек под откидной крышкой.
-// z = 0 - верх средней панели (deck), пульт на передней стенке (y < 0).
+// z = 0 - верх средней панели (deck), наклонный пульт перед передней стенкой (y < 0).
 // Приёмная ось (0,0), источник (330,0), пруток идёт вдоль переда (y = -72).
 use <flat.scad>
 
-part = "assembly"; // [assembly, tray1, tray2, tray3, deck1, deck2, deck3, wall1, wall2, wall3, cover1, cover2, cover3, hinge_wall, hinge_cover, joy_clamp, motor_mount, servo_post, sensor_post, turntable, coupler, sleeve, spacer, arm]
-show = "all";      // all | tray | deck | towers | rotor | walls | cover
+part = "assembly"; // [assembly, tray1, tray2, tray3, deck1, deck2, deck3, wall1, wall2, wall3, cover1, cover2, cover3, hinge_wall, hinge_cover, joy_clamp, console, motor_mount, servo_post, sensor_post, turntable, coupler, sleeve, spacer, arm]
+show = "all";      // all | tray | deck | towers | rotor | walls | cover | console | glass
 open_deg = 105;      // угол открытия крышки на картинке
 
 X0 = -110; L = 550/3; D = 216;       // начало, длина секции, глубина
@@ -21,6 +21,10 @@ lap = 10;             // нахлёст панели (вполтолщины)
 H = 90; cover_t = 3;  // высота отсека катушек и толщина крышки
 hinge_x = [-55, 385]; axis_y = D/2 + 4;
 keypad = [40, 44];    // плата клавиатуры 4x4, ширина x высота
+tilt = 30;            // наклон пульта от вертикали, градусы
+con_w = 216; con_top = -12; con_d = 14; con_len = 80; con_x = 165; con_t = 3;
+glass = [314, 227.5]; // кусок оргстекла; лежит сверху на крышке, спереди выступает
+win_x = [con_x - glass[0]/2 + 15, con_x + glass[0]/2 - 15]; win_y = 93;
 joy = [34.5, 27];     // плата джойстика
 
 function x_of(i) = X0 + (i - 1) * L;
@@ -43,7 +47,6 @@ mega_x = 90;
 
 module tray(i) {
   x = x_of(i);
-  if (i == 3) keypad_frame();
   difference() {
     union() {
       difference() {
@@ -61,13 +64,8 @@ module tray(i) {
       posts(i) translate([0, 0, bottom]) cylinder(d = 10, h = -lid_t - bottom);
       if (i == 2) {
         for (h = mega_holes) translate([mega_x + h[1], D/2 - wall - 0.3 - h[0], floor_top - e]) cylinder(d = 6.5, h = 5);
-        // джойстик: упоры под углы платы и две бобышки под прижим
-        for (dx = [-1, 1], dz = [-1, 1]) front(225 + dx*(joy[0]/2 - 2), -55 + dz*(joy[1]/2 - 2)) translate([0, wall - e, 0]) ycyl(3.5, 10);
-        for (dx = [-1, 1], dz = [-1, 1]) front(225 + dx*(joy[0]/2 + 1), -55 + dz*(joy[1]/2 - 2)) translate([-0.8, wall - e, -2]) cube([1.6, 12, 4]);
-        for (dz = [-17.5, 17.5]) front(225, -55 + dz) translate([0, wall - e, 0]) ycyl(7, 11.6);
       }
     }
-    if (i == 2) for (dz = [-17.5, 17.5]) front(225, -55 + dz) translate([0, wall + 3, 0]) ycyl(2.7, 12);
     // винты панели
     posts(i) translate([0, 0, -lid_t - 14]) cylinder(d = 2.7, h = 15);
     // болты M3 на стыках сегментов
@@ -77,22 +75,15 @@ module tray(i) {
     }
     if (i == 2) {
       for (h = mega_holes) translate([mega_x + h[1], D/2 - wall - 0.3 - h[0], floor_top - 1]) cylinder(d = 2.6, h = 8);
-      // LCD 2004A: окно 98 x 40, отверстия 93 x 55
-      front(130, -55) translate([-49, -1, -20.2]) cube([98, wall + 2, 40.4]);
-      for (dx = [-46.5, 46.5], dz = [-27.5, 27.5]) front(130 + dx, -55 + dz) translate([0, -1, 0]) ycyl(2.8, wall + 2);
-      // джойстик: отверстие под стик
-      front(225, -55) translate([0, -1, 0]) ycyl(22, wall + 2);
-      // RGB-светодиод и отверстия зуммера
-      front(225, -18) translate([0, -1, 0]) ycyl(8, wall + 2);
-      for (dx = [-6, -2, 2, 6], dz = [-4, 0, 4]) front(225 + dx, -95 + dz) translate([0, -1, 0]) ycyl(2, wall + 2);
+      // окно для проводов пульта и винты, которыми он держится (изнутри)
+      front(105, -68) translate([0, -1, 0]) cube([120, wall + 2, 38]);
+      for (dx = [-82, 82], z = [-18, -74]) front(con_x + dx, z) translate([0, -1, 0]) ycyl(3.4, wall + 2);
       // задняя стенка: USB Mega, гнездо питания, контраст экрана, вентиляция
       back(mega_x + 38 - 7, floor_top + 5) translate([0, -wall - 1, 0]) cube([14, wall + 2, 14]);
       back(180, -90) translate([0, -wall - 1, 0]) ycyl(12, wall + 2);
       back(210, -40) translate([0, -wall - 1, 0]) ycyl(7.5, wall + 2);
       for (k = [0:9]) back(95 + k*8, -50) translate([0, -wall - 1, 0]) cube([3, wall + 2, 30]);
     }
-    if (i == 3) // щель под провода клавиатуры, внутри рамки у нижнего края
-      front(310, -55) translate([-15, -1, -keypad[1]/2 + 1]) cube([30, wall + 2, 5]);
   }
 }
 
@@ -103,11 +94,54 @@ module bearing_axis(cx) {   // вырезы под два 608
   translate([cx, 0, -27]) cylinder(d = 22.2, h = 8);
 }
 
-// Рамка снаружи под плату клавиатуры (на двустороннем скотче)
-module keypad_frame() {
-  front(310, -55) difference() {
-    translate([-keypad[0]/2 - 2, -2, -keypad[1]/2 - 2]) cube([keypad[0] + 4, 2 + e, keypad[1] + 4]);
-    translate([-keypad[0]/2 - 0.3, -3, -keypad[1]/2 - 0.3]) cube([keypad[0] + 0.6, 4, keypad[1] + 0.6]);
+// ---------- Наклонный пульт ----------
+con_h = con_len * cos(tilt);
+con_out = con_len * sin(tilt);
+// внутренняя система панели: x - вправо, y - вверх по панели, z - наружу
+module on_panel() {
+  translate([con_x, -D/2 - con_d - con_out/2, con_top - con_h/2]) rotate([90 - tilt, 0, 0]) children();
+}
+module side_profile() {   // (y, z)
+  polygon([[-D/2, con_top], [-D/2 - con_d, con_top], [-D/2 - con_d - con_out, con_top - con_h], [-D/2, con_top - con_h]]);
+}
+module prism(x0, w) { translate([x0, 0, 0]) rotate([90, 0, 90]) linear_extrude(w) children(); }
+
+module console() {
+  difference() {
+    union() {
+      difference() {
+        prism(con_x - con_w/2, con_w) side_profile();
+        prism(con_x - con_w/2 + con_t, con_w - 2*con_t)
+          offset(delta = -con_t) polygon([[-D/2 + 20, con_top], [-D/2 - con_d, con_top], [-D/2 - con_d - con_out, con_top - con_h], [-D/2 + 20, con_top - con_h]]);
+      }
+      // бобышки под винты к ящику
+      for (dx = [-82, 82], z = [con_top - 12, con_top - con_h]) translate([con_x + dx - 5, -D/2 - 10, z]) cube([10, 10, 12]);
+      on_panel() {
+        // стойки экрана
+        for (dx = [-46.5, 46.5], dy = [-27.5, 27.5]) translate([-53 + dx, dy, -con_t - 4]) cylinder(d = 7, h = 4 + e);
+        // джойстик: упоры под углы платы, направляющие и бобышки прижима
+        for (dx = [-1, 1], dy = [-1, 1]) {
+          translate([26 + dx*(joy[0]/2 - 2), dy*(joy[1]/2 - 2), -con_t - 10]) cylinder(d = 3.5, h = 10 + e);
+          translate([26 + dx*(joy[0]/2 + 1) - 0.8, dy*(joy[1]/2 - 2) - 2, -con_t - 12]) cube([1.6, 4, 12 + e]);
+        }
+        for (dy = [-17.5, 17.5]) translate([26, dy, -con_t - 11.6]) cylinder(d = 7, h = 11.6 + e);
+      }
+    }
+    for (dx = [-82, 82], z = [con_top - 18, -74]) translate([con_x + dx, -D/2 - 9, z]) ycyl(2.7, 10);
+    on_panel() {
+      // LCD 2004A
+      translate([-53 - 49, -20.2, -10]) cube([98, 40.4, 20]);
+      for (dx = [-46.5, 46.5], dy = [-27.5, 27.5]) translate([-53 + dx, dy, -12]) cylinder(d = 3.2, h = 24);
+      // джойстик
+      translate([26, 0, -10]) cylinder(d = 22, h = 20);
+      for (dy = [-17.5, 17.5]) translate([26, dy, -con_t - 13]) cylinder(d = 2.7, h = 12);
+      // RGB и зуммер
+      translate([26, 31, -10]) cylinder(d = 8, h = 20);
+      for (dx = [-6, -2, 2, 6], dy = [-4, 0, 4]) translate([26 + dx, -30 + dy, -10]) cylinder(d = 2, h = 20);
+      // плата клавиатуры в углублении, провода - в щель у нижнего края
+      translate([77 - keypad[0]/2 - 0.3, -keypad[1]/2 - 0.3, -1.5]) cube([keypad[0] + 0.6, keypad[1] + 0.6, 5]);
+      translate([77 - 15, -keypad[1]/2 + 1, -10]) cube([30, 5, 20]);
+    }
   }
 }
 
@@ -186,10 +220,11 @@ module cover(i) {
       for (y = [-D/2 + wall + 0.4, D/2 - wall - 2.4]) translate([a, y, H - 5]) cube([b - a, 2, 5 + e]);
       if (i != 2) translate([i == 1 ? a : b - 2, -D/2 + wall + 0.4, H - 5]) cube([2, D - 2*wall - 0.8, 5 + e]);
       // рёбра стыков
-      for (fx = concat(i > 1 ? [x] : [], i < 3 ? [x + L - 4] : [])) translate([fx, -90, H - 10]) cube([4, 180, 10 + e]);
+      for (fx = concat(i > 1 ? [x] : [], i < 3 ? [x + L - 4] : []), y = [-97, 89]) translate([fx, y, H - 10]) cube([4, 8, 10 + e]);
     }
-    for (px = concat(i > 1 ? [x] : [], i < 3 ? [x + L] : []), y = [-60, 0, 60])
+    for (px = concat(i > 1 ? [x] : [], i < 3 ? [x + L] : []), y = [-93, 93])
       translate([px - 6, y, H - 5]) rotate([0, 90, 0]) cylinder(d = 3.4, h = 12);
+    translate([win_x[0], -win_y, H - 1]) cube([win_x[1] - win_x[0], 2*win_y, cover_t + 2]);   // окно
     for (hx = hinge_x, dx = [-5, 5]) translate([hx + dx, D/2 - 10, H - 1]) cylinder(d = 3.4, h = cover_t + 2);
   }
 }
@@ -223,6 +258,8 @@ module hinge_cover() {   // хвостик за осью - упор пример
 module cover_opened() {
   translate([0, axis_y, H]) rotate([-open_deg, 0, 0]) translate([0, -axis_y, -H]) children();
 }
+
+module glass_sheet() { translate([con_x - glass[0]/2, D/2 - glass[1], H + cover_t]) cube([glass[0], glass[1], 4]); }
 
 module joy_clamp() {   // прижимает плату джойстика сзади
   difference() {
@@ -296,6 +333,8 @@ module assembly() {
     for (i = [1:3]) cover(i);
     for (hx = hinge_x) translate([hx, D/2, H]) hinge_cover();
   }
+  group("console") console();
+  group("glass") cover_opened() glass_sheet();
   group("towers") { at_servo() servo_post(); at_sensor() sensor_post(); }
   group("rotor") {
     for (x = [0, src_x]) translate([x, 0, 1.5]) turntable();
@@ -303,6 +342,10 @@ module assembly() {
   }
 }
 
+// панель пульта кладётся лицом на стол
+module on_print() {
+  rotate([180, 0, 0]) rotate([tilt - 90, 0, 0]) translate([-con_x, D/2 + con_d + con_out/2, -con_top + con_h/2]) children();
+}
 if (part == "assembly") assembly();
 // всё развёрнуто для печати
 for (i = [1:3]) {
@@ -313,6 +356,7 @@ for (i = [1:3]) {
 }
 if (part == "hinge_wall") translate([0, 0, 20]) rotate([0, 90, 0]) hinge_wall();
 if (part == "hinge_cover") translate([0, 0, 9.7]) rotate([0, 90, 0]) hinge_cover();
+if (part == "console") on_print() console();
 if (part == "joy_clamp") joy_clamp();
 if (part == "motor_mount") translate([0, 0, 68]) motor_mount();
 if (part == "servo_post") servo_post();
