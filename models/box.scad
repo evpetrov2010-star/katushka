@@ -24,7 +24,7 @@ keypad = [40, 44];    // плата клавиатуры 4x4, ширина x в�
 tilt = 30;            // наклон пульта от вертикали, градусы
 con_w = 216; con_top = -12; con_d = 14; con_len = 80; con_x = 165; con_t = 3;
 glass = [314, 227.5]; // кусок оргстекла; лежит сверху на крышке, спереди выступает
-win_x = [con_x - glass[0]/2 + 15, con_x + glass[0]/2 - 15]; win_y = 93;
+win_x = [con_x - glass[0]/2 + 21, con_x + glass[0]/2 - 21]; win_y = 93;
 joy = [34.5, 27];     // плата джойстика
 
 function x_of(i) = X0 + (i - 1) * L;
@@ -259,7 +259,16 @@ module cover_opened() {
   translate([0, axis_y, H]) rotate([-open_deg, 0, 0]) translate([0, -axis_y, -H]) children();
 }
 
-module glass_sheet() { translate([con_x - glass[0]/2, D/2 - glass[1], H + cover_t]) cube([glass[0], glass[1], 4]); }
+notch_d = 35;      // полукруглый вырез на левой короткой стороне стекла, считаем что по центру
+glass_t = 4;       // толщина стекла - померить! (нужна только для заглушки)
+module half_disc(d, h) { intersection() { cylinder(d = d, h = h); translate([0, -d/2, 0]) cube([d/2, d, h]); } }
+module glass_plug() { half_disc(notch_d - 0.4, glass_t); }
+module glass_sheet() {
+  translate([con_x - glass[0]/2, D/2 - glass[1], H + cover_t]) difference() {
+    cube([glass[0], glass[1], 4]);
+    translate([0, glass[1]/2, -1]) cylinder(d = notch_d, h = 6);
+  }
+}
 
 module joy_clamp() {   // прижимает плату джойстика сзади
   difference() {
@@ -335,6 +344,7 @@ module assembly() {
   }
   group("console") console();
   group("glass") cover_opened() glass_sheet();
+  group("cover") cover_opened() translate([con_x - glass[0]/2, D/2 - glass[1]/2, H + cover_t]) glass_plug();
   group("towers") { at_servo() servo_post(); at_sensor() sensor_post(); }
   group("rotor") {
     for (x = [0, src_x]) translate([x, 0, 1.5]) turntable();
@@ -358,6 +368,7 @@ if (part == "hinge_wall") translate([0, 0, 20]) rotate([0, 90, 0]) hinge_wall();
 if (part == "hinge_cover") translate([0, 0, 9.7]) rotate([0, 90, 0]) hinge_cover();
 if (part == "console") on_print() console();
 if (part == "joy_clamp") joy_clamp();
+if (part == "glass_plug") glass_plug();
 if (part == "motor_mount") translate([0, 0, 68]) motor_mount();
 if (part == "servo_post") servo_post();
 if (part == "sensor_post") sensor_post();
