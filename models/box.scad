@@ -24,7 +24,7 @@ keypad = [40, 44];    // плата клавиатуры 4x4, ширина x в�
 tilt = 30;            // наклон пульта от вертикали, градусы
 con_w = 216; con_top = -12; con_d = 14; con_len = 80; con_x = 165; con_t = 3;
 glass = [314, 227.5]; // кусок оргстекла; лежит сверху на крышке, спереди выступает
-win_x = [con_x - glass[0]/2 + 21, con_x + glass[0]/2 - 21]; win_y = 93;
+win_x = [con_x - glass[0]/2 + 30, con_x + glass[0]/2 - 30]; win_y = 93;
 joy = [34.5, 27];     // плата джойстика
 
 function x_of(i) = X0 + (i - 1) * L;
@@ -259,14 +259,19 @@ module cover_opened() {
   translate([0, axis_y, H]) rotate([-open_deg, 0, 0]) translate([0, -axis_y, -H]) children();
 }
 
-notch_d = 35;      // полукруглый вырез на левой короткой стороне стекла, считаем что по центру
-glass_t = 4;       // толщина стекла - померить! (нужна только для заглушки)
-module half_disc(d, h) { intersection() { cylinder(d = d, h = h); translate([0, -d/2, 0]) cube([d/2, d, h]); } }
-module glass_plug() { half_disc(notch_d - 0.4, glass_t); }
+notch_d = 35;      // ширина выреза на левой короткой стороне стекла, считаем что по центру
+notch_depth = 24;  // глубина: 314 - 290; прямой участок + полукруг на конце
+glass_t = 2;       // толщина стекла
+module notch_2d(gap) {   // gap - зазор для заглушки
+  straight = notch_depth - notch_d/2;
+  translate([0, -notch_d/2 + gap]) square([straight, notch_d - 2*gap]);
+  translate([straight, 0]) intersection() { circle(d = notch_d - 2*gap); translate([0, -notch_d/2]) square(notch_d); }
+}
+module glass_plug() { linear_extrude(glass_t) notch_2d(0.2); }
 module glass_sheet() {
   translate([con_x - glass[0]/2, D/2 - glass[1], H + cover_t]) difference() {
-    cube([glass[0], glass[1], 4]);
-    translate([0, glass[1]/2, -1]) cylinder(d = notch_d, h = 6);
+    cube([glass[0], glass[1], glass_t]);
+    translate([0, glass[1]/2, -1]) linear_extrude(glass_t + 2) notch_2d(0);
   }
 }
 
