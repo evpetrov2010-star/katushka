@@ -46,6 +46,18 @@ static void down() { stick(joyY, 1023); }
 static void up() { stick(joyY, 0); }
 static void click(int ms) { swDown = true; run(ms); swDown = false; run(50); }
 int main() {
+  // Битая EEPROM: magic совпал, значения вне диапазонов, щёки перепутаны.
+  // setup() обязан всё починить, а не уехать индексами за массивы.
+  Settings bad = {MAGIC, {99, -5, 0, 9999, -3, 0, 30, -30, 0}};
+  EEPROM.put(0, bad);
+  setup();
+  assert(cfg.value[I_SPOOL] == 2 && cfg.value[I_MATERIAL] == 0);
+  assert(cfg.value[I_DIAM] == 150 && cfg.value[I_CORE] == 200);
+  assert(cfg.value[I_TARGET] == 0 && cfg.value[I_SPEED] == RPM_MIN && cfg.value[I_CALIB] == 70);
+  assert(cfg.value[I_LEFT] == -27 && cfg.value[I_RIGHT] == 27);  // щёки сброшены
+  // Чистые настройки для основного сценария
+  Settings good = {MAGIC, {0, 0, 175, 90, 0, 60, -27, 27, 100}};
+  EEPROM.put(0, good);
   setup();
   screen();
   press("BBBBB#20#");            // Dlina = 20 м
@@ -109,6 +121,14 @@ int main() {
   click(100);
   assert(state == WINDING);
   run(2000);
+  click(100);
+  assert(state == PAUSED);
+  filament = false;
+  click(100);                        // продолжить без прутка нельзя
+  assert(state == PAUSED);
+  filament = true;
+  click(100);
+  assert(state == WINDING);
   click(100);
   assert(state == PAUSED);
   click(1200);

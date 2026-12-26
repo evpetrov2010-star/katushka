@@ -295,10 +295,13 @@ void handleKey(char k) {
         changeValue(I_SPEED, cfg.value[I_SPEED] + (k == 'A' ? 5 : -5));
         setSpeed(cfg.value[I_SPEED]);
       }
-      if (k == '#' || k == '*') stopMotor(PAUSED, "");
+      if (k == '#' || k == '*') { save(); stopMotor(PAUSED, ""); }  // скорость - в EEPROM
       break;
     case PAUSED:
-      if (k == '#' && filamentPresent()) { state = WINDING; light(0, 1, 0); setSpeed(cfg.value[I_SPEED]); }
+      if (k == '#') {
+        if (filamentPresent()) { state = WINDING; light(0, 1, 0); setSpeed(cfg.value[I_SPEED]); }
+        else beep(1);  // прутка нет - продолжить нельзя
+      }
       if (k == '*') { save(); stopMotor(DONE, "STOP"); }
       break;
     case DONE:
@@ -323,6 +326,15 @@ void setup() {
   if (cfg.magic != MAGIC) {
     cfg.magic = MAGIC;
     for (uint8_t i = 0; i < ITEM_COUNT; i++) cfg.value[i] = DEFAULTS[i];
+  }
+  // Страховка от битой EEPROM: все значения в допустимых диапазонах,
+  // иначе индексы SPOOLS/MATERIALS/DENSITY могут выйти за массивы.
+  for (uint8_t i = 0; i < ITEM_COUNT; i++)
+    cfg.value[i] = constrain(cfg.value[i], MINV[i], MAXV[i]);
+  if (cfg.value[I_RIGHT] - cfg.value[I_LEFT] < 5) {  // щёки перепутаны или слиплись
+    int16_t half = cfg.value[I_SPOOL] < 2 ? SPOOL_HALF[cfg.value[I_SPOOL]] : -DEFAULTS[I_LEFT];
+    cfg.value[I_LEFT] = -half;
+    cfg.value[I_RIGHT] = half;
   }
 
   lcd.begin(20, 4);

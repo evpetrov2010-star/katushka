@@ -2,7 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-#include "../firmware/katushka/winding.h"
+#include "../firmware/katushka_mini/winding.h"  // основная прошивка (в katushka/ копия та же)
 
 int main() {
   Traverse t;

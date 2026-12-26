@@ -4,7 +4,7 @@
 // Приёмная ось (0,0), источник (330,0), пруток идёт вдоль переда (y = -72).
 use <flat.scad>
 
-part = "assembly"; // [assembly, tray1, tray2, tray3, deck1, deck2, deck3, wall1, wall2, wall3, cover1, cover2, cover3, hinge_wall, hinge_cover, joy_clamp, console, motor_mount, servo_post, sensor_post, turntable, coupler, sleeve, spacer, arm]
+part = "assembly"; // [assembly, tray1, tray2, tray3, deck1, deck2, deck3, wall1, wall2, wall3, cover1, cover2, cover3, hinge_wall, hinge_cover, joy_clamp, console, motor_mount, servo_post, sensor_post, turntable, coupler, sleeve, spacer, arm, glass_plug]
 show = "all";      // all | tray | deck | towers | rotor | walls | cover | console | glass
 open_deg = 105;      // угол открытия крышки на картинке
 
